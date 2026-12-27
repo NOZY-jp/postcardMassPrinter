@@ -1,5 +1,7 @@
 use crate::layout::check_all_enabled;
-use crate::rendering::paint_postcard;
+use crate::rendering::{
+    load_back_texture, paint_back_preview, paint_postcard, ImageFit, LoadedBackImage, PreviewSide,
+};
 use crate::settings::{available_japanese_fonts, default_settings_path, AppSettings};
 use crate::{
     address_book,
@@ -11,6 +13,10 @@ pub struct PostcardApp {
     selected: Option<usize>,
     archived: bool,
     path: String,
+    back_image_path: String,
+    back_image: Option<LoadedBackImage>,
+    back_fit: ImageFit,
+    preview_side: PreviewSide,
     settings_path: String,
     error: String,
     settings: AppSettings,
@@ -26,6 +32,10 @@ impl Default for PostcardApp {
             selected: None,
             archived: false,
             path: String::new(),
+            back_image_path: String::new(),
+            back_image: None,
+            back_fit: ImageFit::Contain,
+            preview_side: PreviewSide::Front,
             settings_path,
             error: String::new(),
             settings,
@@ -90,6 +100,16 @@ impl PostcardApp {
         match address_book::write_csv_safe(&self.path, &self.records) {
             Ok(()) => self.error.clear(),
             Err(e) => self.error = e.to_string(),
+        }
+    }
+    fn load_back(&mut self, ctx: &egui::Context) {
+        match load_back_texture(ctx, &self.back_image_path) {
+            Ok(loaded) => {
+                self.back_image = Some(loaded);
+                self.preview_side = PreviewSide::Back;
+                self.error.clear();
+            }
+            Err(e) => self.error = format!("通信面画像の読込に失敗しました: {e}"),
         }
     }
     fn save_settings(&mut self) {
@@ -167,6 +187,15 @@ impl eframe::App for PostcardApp {
                     self.load_settings();
                 }
             });
+            ui.horizontal(|ui| {
+                ui.label("通信面画像");
+                ui.text_edit_singleline(&mut self.back_image_path);
+                if ui.button("画像読込").clicked() {
+                    self.load_back(context);
+                }
+                ui.selectable_value(&mut self.back_fit, ImageFit::Contain, "全体を収める");
+                ui.selectable_value(&mut self.back_fit, ImageFit::Cover, "全面に切り抜き");
+            });
         });
         egui::CentralPanel::default().show(context, |ui| {
             if !self.error.is_empty() {
@@ -225,44 +254,57 @@ impl eframe::App for PostcardApp {
                         }
                     }
                 });
-                cols[1].heading("宛名プレビュー");
                 cols[1].horizontal(|ui| {
-                    ui.label("差出人郵便番号");
-                    ui.text_edit_singleline(&mut self.settings.sender.postal_code);
+                    ui.heading("プレビュー");
+                    ui.separator();
+                    ui.selectable_value(&mut self.preview_side, PreviewSide::Front, "宛名面（表）");
+                    ui.selectable_value(&mut self.preview_side, PreviewSide::Back, "通信面（裏）");
                 });
-                cols[1].horizontal(|ui| {
-                    ui.label("差出人住所");
-                    ui.text_edit_singleline(&mut self.settings.sender.address);
-                });
-                cols[1].horizontal(|ui| {
-                    ui.label("差出人氏名");
-                    ui.text_edit_singleline(&mut self.settings.sender.name);
-                });
-                if let Some(i) = self.selected.filter(|i| {
-                    *i < self.records.len()
-                        && (self.records[*i].status == RecordStatus::Archived) == self.archived
-                }) {
-                    let r = &mut self.records[i];
-                    cols[1].heading("住所録の編集");
-                    paint_postcard(&mut cols[1], r, &self.settings.sender);
-                    cols[1].horizontal(|ui| {
-                        ui.label("郵便番号");
-                        ui.text_edit_singleline(&mut r.postal_code);
-                    });
-                    cols[1].horizontal(|ui| {
-                        ui.label("住所");
-                        ui.text_edit_singleline(&mut r.address);
-                    });
-                    cols[1].horizontal(|ui| {
-                        ui.label("名前");
-                        ui.text_edit_singleline(&mut r.name);
-                    });
-                    cols[1].horizontal(|ui| {
-                        ui.label("敬称");
-                        ui.text_edit_singleline(&mut r.honorific);
-                    });
-                } else {
-                    cols[1].label("レコードを選択してください");
+                match self.preview_side {
+                    PreviewSide::Back => {
+                        paint_back_preview(&mut cols[1], self.back_image.as_ref(), self.back_fit);
+                    }
+                    PreviewSide::Front => {
+                        cols[1].horizontal(|ui| {
+                            ui.label("差出人郵便番号");
+                            ui.text_edit_singleline(&mut self.settings.sender.postal_code);
+                        });
+                        cols[1].horizontal(|ui| {
+                            ui.label("差出人住所");
+                            ui.text_edit_singleline(&mut self.settings.sender.address);
+                        });
+                        cols[1].horizontal(|ui| {
+                            ui.label("差出人氏名");
+                            ui.text_edit_singleline(&mut self.settings.sender.name);
+                        });
+                        if let Some(i) = self.selected.filter(|i| {
+                            *i < self.records.len()
+                                && (self.records[*i].status == RecordStatus::Archived)
+                                    == self.archived
+                        }) {
+                            let r = &mut self.records[i];
+                            cols[1].heading("住所録の編集");
+                            paint_postcard(&mut cols[1], r, &self.settings.sender);
+                            cols[1].horizontal(|ui| {
+                                ui.label("郵便番号");
+                                ui.text_edit_singleline(&mut r.postal_code);
+                            });
+                            cols[1].horizontal(|ui| {
+                                ui.label("住所");
+                                ui.text_edit_singleline(&mut r.address);
+                            });
+                            cols[1].horizontal(|ui| {
+                                ui.label("名前");
+                                ui.text_edit_singleline(&mut r.name);
+                            });
+                            cols[1].horizontal(|ui| {
+                                ui.label("敬称");
+                                ui.text_edit_singleline(&mut r.honorific);
+                            });
+                        } else {
+                            cols[1].label("レコードを選択してください");
+                        }
+                    }
                 }
             });
         });
