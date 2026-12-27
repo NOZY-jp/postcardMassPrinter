@@ -17,6 +17,26 @@ pub struct PostcardRecord {
     pub honorific: String,
     #[serde(default)]
     pub status: RecordStatus,
+    #[serde(default)]
+    pub joint_name_1: String,
+    #[serde(default)]
+    pub joint_name_2: String,
+    #[serde(default)]
+    pub joint_name_3: String,
+    #[serde(default)]
+    pub joint_name_4: String,
+    #[serde(default)]
+    pub joint_name_5: String,
+    #[serde(default)]
+    pub joint_honorific_1: String,
+    #[serde(default)]
+    pub joint_honorific_2: String,
+    #[serde(default)]
+    pub joint_honorific_3: String,
+    #[serde(default)]
+    pub joint_honorific_4: String,
+    #[serde(default)]
+    pub joint_honorific_5: String,
 }
 
 fn default_honorific() -> String {
@@ -35,6 +55,16 @@ impl PostcardRecord {
             name: name.into(),
             honorific: default_honorific(),
             status: RecordStatus::Enabled,
+            joint_name_1: String::new(),
+            joint_name_2: String::new(),
+            joint_name_3: String::new(),
+            joint_name_4: String::new(),
+            joint_name_5: String::new(),
+            joint_honorific_1: String::new(),
+            joint_honorific_2: String::new(),
+            joint_honorific_3: String::new(),
+            joint_honorific_4: String::new(),
+            joint_honorific_5: String::new(),
         }
     }
 

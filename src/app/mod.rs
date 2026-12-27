@@ -35,6 +35,7 @@ pub struct PostcardApp {
     error: String,
     settings: AppSettings,
     fonts: Vec<String>,
+    font_filter: String,
     applied_font: String,
     edit_snapshot: Option<PostcardRecord>,
 }
@@ -65,6 +66,7 @@ impl Default for PostcardApp {
             error: String::new(),
             settings,
             fonts: available_japanese_fonts(),
+            font_filter: String::new(),
             applied_font: String::new(),
             edit_snapshot: None,
         }
@@ -113,6 +115,29 @@ impl PostcardApp {
                     .map(|e| format!("行 {}: {}", e.row, e.message))
                     .collect::<Vec<_>>()
                     .join("\n")
+            }
+        }
+    }
+    pub fn load_startup_csv(&mut self, path: &str) {
+        self.path = path.to_owned();
+        match address_book::read_csv(path) {
+            Ok(records) => {
+                self.selected = records
+                    .iter()
+                    .position(|record| !record.joint_name_1.trim().is_empty())
+                    .or_else(|| (!records.is_empty()).then_some(0));
+                self.records = records;
+                self.archived = false;
+                self.preview_side = PreviewSide::Front;
+                self.error.clear();
+            }
+            Err(errors) => {
+                self.selected = None;
+                self.error = errors
+                    .iter()
+                    .map(|e| format!("行 {}: {}", e.row, e.message))
+                    .collect::<Vec<_>>()
+                    .join("\n");
             }
         }
     }
@@ -313,17 +338,23 @@ impl eframe::App for PostcardApp {
                     ui.text_edit_multiline(&mut self.settings.sender.address);
                     ui.label("差出人氏名");
                     ui.text_edit_singleline(&mut self.settings.sender.name);
+                    ui.label("フォント検索");
+                    ui.text_edit_singleline(&mut self.font_filter);
                     egui::ComboBox::from_id_salt("uifont")
                         .selected_text(&self.settings.ui_font)
                         .show_ui(ui, |ui| {
-                            for f in &self.fonts {
+                            for f in self.fonts.iter().filter(|f| {
+                                f.to_lowercase().contains(&self.font_filter.to_lowercase())
+                            }) {
                                 ui.selectable_value(&mut self.settings.ui_font, f.clone(), f);
                             }
                         });
                     egui::ComboBox::from_id_salt("printfont")
                         .selected_text(&self.settings.print_font)
                         .show_ui(ui, |ui| {
-                            for f in &self.fonts {
+                            for f in self.fonts.iter().filter(|f| {
+                                f.to_lowercase().contains(&self.font_filter.to_lowercase())
+                            }) {
                                 ui.selectable_value(&mut self.settings.print_font, f.clone(), f);
                             }
                         });
@@ -426,5 +457,16 @@ mod tests {
         a.archive(0);
         a.restore(0);
         assert_eq!(a.records[0].status, RecordStatus::Disabled);
+    }
+
+    #[test]
+    fn startup_csv_selects_first_joint_record_or_first_record() {
+        let path = std::env::temp_dir().join(format!("joint-startup-{}.csv", std::process::id()));
+        std::fs::write(&path, "postal_code,address,name,honorific,status,joint_name_1,joint_honorific_1\n111-1111,架空県,架空一郎,様,Enabled,,\n222-2222,架空府,架空二郎,様,Enabled,架空花子,殿\n").unwrap();
+        let mut app = PostcardApp::default();
+        app.load_startup_csv(path.to_str().unwrap());
+        assert_eq!(app.selected, Some(1));
+        assert_eq!(app.preview_side, PreviewSide::Front);
+        let _ = std::fs::remove_file(&path);
     }
 }
