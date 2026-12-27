@@ -443,6 +443,26 @@ impl eframe::App for PostcardApp {
                                 ui.label("敬称");
                                 ui.text_edit_singleline(&mut r.honorific);
                             });
+                            for n in 1..=5 {
+                                cols[1].horizontal(|ui| {
+                                    ui.label(format!("連名{n}"));
+                                    ui.text_edit_singleline(match n {
+                                        1 => &mut r.joint_name_1,
+                                        2 => &mut r.joint_name_2,
+                                        3 => &mut r.joint_name_3,
+                                        4 => &mut r.joint_name_4,
+                                        _ => &mut r.joint_name_5,
+                                    });
+                                    ui.label("敬称");
+                                    ui.text_edit_singleline(match n {
+                                        1 => &mut r.joint_honorific_1,
+                                        2 => &mut r.joint_honorific_2,
+                                        3 => &mut r.joint_honorific_3,
+                                        4 => &mut r.joint_honorific_4,
+                                        _ => &mut r.joint_honorific_5,
+                                    });
+                                });
+                            }
                         } else {
                             cols[1].label("レコードを選択してください");
                         }
