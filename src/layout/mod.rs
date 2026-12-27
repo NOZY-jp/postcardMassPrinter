@@ -182,12 +182,12 @@ pub fn calculate(record: &PostcardRecord, sender: &SenderInfo) -> Layout {
         &FitConfig {
             start_x: 58.0,
             y: 43.0,
-            base_step: 7.0,
-            min_step: 3.8,
+            base_step: 9.0,
+            min_step: 5.5,
             base_font: 5.0,
             min_font: 3.0,
             max_height: 88.0,
-            max_width: 28.0,
+            max_width: 32.0,
         },
     );
 
