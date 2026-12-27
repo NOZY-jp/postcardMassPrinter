@@ -107,7 +107,13 @@ impl PostcardApp {
                 self.edit_snapshot = self.selected.map(|i| self.records[i].clone());
                 self.dirty = false;
                 self.error.clear();
-                self.status_message = format!("読み込みました: {candidate}");
+                self.status_message = format!(
+                    "読み込みました: {}",
+                    std::path::Path::new(&candidate)
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .unwrap_or(&candidate)
+                );
             }
             Err(errors) => {
                 self.error = errors
@@ -241,7 +247,10 @@ impl eframe::App for PostcardApp {
                     self.add();
                 }
                 ui.label("検索");
-                ui.text_edit_singleline(&mut self.search);
+                ui.add_sized(
+                    [120.0, ui.spacing().interact_size.y],
+                    egui::TextEdit::singleline(&mut self.search),
+                );
                 ui.checkbox(&mut self.archived, "アーカイブ");
                 if ui.button("設定保存").clicked() {
                     self.save_settings();
@@ -405,8 +414,16 @@ impl eframe::App for PostcardApp {
                         }
                         for n in 1..=5 {
                             ui.label(format!("連名{n}"));
-                            let mut name = String::new();
-                            ui.text_edit_singleline(&mut name);
+                            let name = match n {
+                                1 => &mut r.joint_name_1,
+                                2 => &mut r.joint_name_2,
+                                3 => &mut r.joint_name_3,
+                                4 => &mut r.joint_name_4,
+                                _ => &mut r.joint_name_5,
+                            };
+                            if ui.text_edit_singleline(name).changed() {
+                                self.dirty = true;
+                            }
                         }
                         ui.horizontal(|ui| {
                             if r.status == RecordStatus::Archived {
