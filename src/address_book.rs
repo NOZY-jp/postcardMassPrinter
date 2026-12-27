@@ -113,13 +113,16 @@ mod tests {
     fn round_trip_preserves_zip_bom_crlf_and_backup() {
         let dir = temp_dir("roundtrip");
         let path = dir.join("book.csv");
-        let first = PostcardRecord {
+        let mut first = PostcardRecord {
             postal_code: "012-3456".into(),
             address: "架空県架空市1-2-3".into(),
             name: "架空花子".into(),
             honorific: "".into(),
             status: RecordStatus::Enabled,
+            ..PostcardRecord::new("", "", "")
         };
+        first.joint_name_1 = "架空次郎".into();
+        first.joint_honorific_1 = "殿".into();
         write_csv_safe(&path, std::slice::from_ref(&first)).unwrap();
 
         let bytes = fs::read(&path).unwrap();
@@ -133,6 +136,34 @@ mod tests {
         assert!(path.with_extension("csv.bak").exists());
         assert_eq!(read_csv(&path).unwrap(), vec![second]);
 
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn reads_legacy_five_column_csv_and_writes_joint_columns() {
+        let dir = temp_dir("legacy");
+        let path = dir.join("legacy.csv");
+        fs::write(
+            &path,
+            "postal_code,address,name,honorific,status\n001-0001,架空県,架空花子,様,Enabled\n",
+        )
+        .unwrap();
+        let mut record = read_csv(&path).unwrap().remove(0);
+        assert!(record.joint_name_1.is_empty());
+        assert!(record.joint_honorific_1.is_empty());
+        record.joint_name_1 = "架空次郎".into();
+        record.joint_honorific_1 = "殿".into();
+        write_csv_safe(&path, &[record.clone()]).unwrap();
+        let content = fs::read_to_string(&path).unwrap();
+        for field in [
+            "joint_name_1",
+            "joint_name_5",
+            "joint_honorific_1",
+            "joint_honorific_5",
+        ] {
+            assert!(content.contains(field));
+        }
+        assert_eq!(read_csv(&path).unwrap(), vec![record]);
         let _ = fs::remove_dir_all(dir);
     }
 

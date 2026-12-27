@@ -176,20 +176,45 @@ pub fn calculate(record: &PostcardRecord, sender: &SenderInfo) -> Layout {
         },
     );
 
-    let full_name = format!("{}{}", record.name, record.honorific);
-    let (recipient, name_overflow) = fit_vertical_block(
-        &full_name,
-        &FitConfig {
-            start_x: 58.0,
-            y: 43.0,
-            base_step: 9.0,
-            min_step: 5.5,
-            base_font: 5.0,
-            min_font: 3.0,
-            max_height: 88.0,
-            max_width: 32.0,
-        },
-    );
+    let mut recipient = Vec::new();
+    let mut name_overflow = false;
+    let names = [
+        (&record.name, &record.honorific),
+        (&record.joint_name_1, &record.joint_honorific_1),
+        (&record.joint_name_2, &record.joint_honorific_2),
+        (&record.joint_name_3, &record.joint_honorific_3),
+        (&record.joint_name_4, &record.joint_honorific_4),
+        (&record.joint_name_5, &record.joint_honorific_5),
+    ];
+    for (idx, (name, honorific)) in names.iter().enumerate() {
+        if name.trim().is_empty() {
+            continue;
+        }
+        let text = format!("{}{}", name, honorific);
+        let (mut columns, overflow) = fit_vertical_block(
+            &text,
+            &FitConfig {
+                start_x: 58.0,
+                y: 43.0,
+                base_step: 9.0,
+                min_step: 5.5,
+                base_font: 5.0,
+                min_font: 3.0,
+                max_height: 88.0,
+                max_width: 32.0,
+            },
+        );
+        for col in &mut columns {
+            col.x -= idx as f32 * 9.0;
+        }
+        name_overflow |= overflow || text.chars().count() > 40;
+        recipient.extend(columns);
+    }
+    name_overflow |= recipient
+        .iter()
+        .map(|c| c.x)
+        .reduce(f32::min)
+        .is_some_and(|x| x < 30.0);
 
     let mut from = Vec::new();
     let mut sender_overflow = false;
