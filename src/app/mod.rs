@@ -31,6 +31,7 @@ pub struct PostcardApp {
     error: String,
     settings: AppSettings,
     fonts: Vec<String>,
+    font_filter: String,
     applied_font: String,
 }
 
@@ -55,6 +56,7 @@ impl Default for PostcardApp {
             error: String::new(),
             settings,
             fonts: available_japanese_fonts(),
+            font_filter: String::new(),
             applied_font: String::new(),
         }
     }
@@ -260,16 +262,27 @@ impl eframe::App for PostcardApp {
                 }
                 ui.separator();
                 ui.label("フォント");
+                ui.text_edit_singleline(&mut self.font_filter);
                 egui::ComboBox::from_id_salt("font_select")
                     .selected_text(&self.settings.selected_font)
                     .show_ui(ui, |ui| {
-                        for font in &self.fonts {
-                            ui.selectable_value(
-                                &mut self.settings.selected_font,
-                                font.clone(),
-                                font,
-                            );
-                        }
+                        egui::ScrollArea::vertical()
+                            .max_height(320.0)
+                            .show(ui, |ui| {
+                                for font in &self.fonts {
+                                    if !font
+                                        .to_lowercase()
+                                        .contains(&self.font_filter.to_lowercase())
+                                    {
+                                        continue;
+                                    }
+                                    ui.selectable_value(
+                                        &mut self.settings.selected_font,
+                                        font.clone(),
+                                        font,
+                                    );
+                                }
+                            });
                     });
                 if ui.button("設定保存").clicked() {
                     self.save_settings();
