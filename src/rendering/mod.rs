@@ -144,6 +144,10 @@ fn paint_columns(p: &egui::Painter, rect: egui::Rect, l: &Layout, sx: f32, sy: f
         let x = rect.left() + c.x * sx;
         let mut y = rect.top() + c.y * sy;
         for ch in c.text.chars() {
+            let ch = match ch {
+                '-' | '－' | 'ー' => '｜',
+                other => other,
+            };
             p.text(
                 egui::pos2(x, y),
                 egui::Align2::CENTER_TOP,

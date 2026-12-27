@@ -135,6 +135,29 @@ impl PostcardApp {
             }
         }
     }
+    pub fn load_startup_csv(&mut self, path: &str) {
+        self.path = path.to_owned();
+        match address_book::read_csv(path) {
+            Ok(records) => {
+                self.selected = records
+                    .iter()
+                    .position(|record| !record.joint_name_1.trim().is_empty())
+                    .or_else(|| (!records.is_empty()).then_some(0));
+                self.records = records;
+                self.archived = false;
+                self.preview_side = PreviewSide::Front;
+                self.error.clear();
+            }
+            Err(errors) => {
+                self.selected = None;
+                self.error = errors
+                    .iter()
+                    .map(|e| format!("行 {}: {}", e.row, e.message))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+            }
+        }
+    }
     fn save(&mut self) {
         match address_book::write_csv_safe(&self.path, &self.records) {
             Ok(()) => self.error.clear(),
@@ -366,101 +389,139 @@ impl eframe::App for PostcardApp {
                     },
                 );
             }
+            let available_h = ui.available_height();
             ui.columns(2, |cols| {
-                egui::ScrollArea::vertical().show(&mut cols[0], |ui| {
-                    let mut actions = Vec::new();
-                    for (i, r) in self
-                        .records
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, r)| (r.status == RecordStatus::Archived) == self.archived)
-                    {
+                egui::ScrollArea::vertical()
+                    .id_salt("address_list_scroll")
+                    .auto_shrink([false, false])
+                    .max_height(available_h)
+                    .show(&mut cols[0], |ui| {
+                        let mut actions = Vec::new();
+                        for (i, r) in
+                            self.records.iter().enumerate().filter(|(_, r)| {
+                                (r.status == RecordStatus::Archived) == self.archived
+                            })
+                        {
+                            ui.horizontal(|ui| {
+                                if !self.archived {
+                                    let mut enabled = r.status == RecordStatus::Enabled;
+                                    if ui.checkbox(&mut enabled, "").changed() {
+                                        actions.push((i, if enabled { 0 } else { 1 }));
+                                    }
+                                }
+                                if ui
+                                    .selectable_label(
+                                        self.selected == Some(i),
+                                        format!("{}　{}", r.name, r.address),
+                                    )
+                                    .clicked()
+                                {
+                                    self.selected = Some(i);
+                                }
+                                if self.archived {
+                                    if ui.button("復元").clicked() {
+                                        actions.push((i, 3));
+                                    }
+                                } else if ui.button("Archive").clicked() {
+                                    actions.push((i, 2));
+                                }
+                            });
+                        }
+                        for (i, action) in actions {
+                            match action {
+                                0 => self.set_enabled(i, true),
+                                1 => self.set_enabled(i, false),
+                                2 => self.archive(i),
+                                _ => self.restore(i),
+                            }
+                        }
+                    });
+                egui::ScrollArea::vertical()
+                    .id_salt("preview_edit_scroll")
+                    .auto_shrink([false, false])
+                    .max_height(available_h)
+                    .show(&mut cols[1], |ui| {
                         ui.horizontal(|ui| {
-                            if !self.archived {
-                                let mut enabled = r.status == RecordStatus::Enabled;
-                                if ui.checkbox(&mut enabled, "").changed() {
-                                    actions.push((i, if enabled { 0 } else { 1 }));
+                            ui.heading("プレビュー");
+                            ui.separator();
+                            ui.selectable_value(
+                                &mut self.preview_side,
+                                PreviewSide::Front,
+                                "宛名面（表）",
+                            );
+                            ui.selectable_value(
+                                &mut self.preview_side,
+                                PreviewSide::Back,
+                                "通信面（裏）",
+                            );
+                        });
+                        match self.preview_side {
+                            PreviewSide::Back => {
+                                paint_back_preview(ui, self.back_image.as_ref(), self.back_fit);
+                            }
+                            PreviewSide::Front => {
+                                ui.horizontal(|ui| {
+                                    ui.label("差出人郵便番号");
+                                    ui.text_edit_singleline(&mut self.settings.sender.postal_code);
+                                });
+                                ui.horizontal(|ui| {
+                                    ui.label("差出人住所");
+                                    ui.text_edit_singleline(&mut self.settings.sender.address);
+                                });
+                                ui.horizontal(|ui| {
+                                    ui.label("差出人氏名");
+                                    ui.text_edit_singleline(&mut self.settings.sender.name);
+                                });
+                                if let Some(i) = self.selected.filter(|i| {
+                                    *i < self.records.len()
+                                        && (self.records[*i].status == RecordStatus::Archived)
+                                            == self.archived
+                                }) {
+                                    let r = &mut self.records[i];
+                                    ui.heading("住所録の編集");
+                                    paint_postcard(ui, r, &self.settings.sender);
+                                    ui.horizontal(|ui| {
+                                        ui.label("郵便番号");
+                                        ui.text_edit_singleline(&mut r.postal_code);
+                                    });
+                                    ui.horizontal(|ui| {
+                                        ui.label("住所");
+                                        ui.text_edit_singleline(&mut r.address);
+                                    });
+                                    ui.horizontal(|ui| {
+                                        ui.label("名前");
+                                        ui.text_edit_singleline(&mut r.name);
+                                    });
+                                    ui.horizontal(|ui| {
+                                        ui.label("敬称");
+                                        ui.text_edit_singleline(&mut r.honorific);
+                                    });
+                                    for n in 1..=5 {
+                                        ui.horizontal(|ui| {
+                                            ui.label(format!("連名{n}"));
+                                            ui.text_edit_singleline(match n {
+                                                1 => &mut r.joint_name_1,
+                                                2 => &mut r.joint_name_2,
+                                                3 => &mut r.joint_name_3,
+                                                4 => &mut r.joint_name_4,
+                                                _ => &mut r.joint_name_5,
+                                            });
+                                            ui.label("敬称");
+                                            ui.text_edit_singleline(match n {
+                                                1 => &mut r.joint_honorific_1,
+                                                2 => &mut r.joint_honorific_2,
+                                                3 => &mut r.joint_honorific_3,
+                                                4 => &mut r.joint_honorific_4,
+                                                _ => &mut r.joint_honorific_5,
+                                            });
+                                        });
+                                    }
+                                } else {
+                                    ui.label("レコードを選択してください");
                                 }
                             }
-                            if ui
-                                .selectable_label(
-                                    self.selected == Some(i),
-                                    format!("{}　{}", r.name, r.address),
-                                )
-                                .clicked()
-                            {
-                                self.selected = Some(i);
-                            }
-                            if self.archived {
-                                if ui.button("復元").clicked() {
-                                    actions.push((i, 3));
-                                }
-                            } else if ui.button("Archive").clicked() {
-                                actions.push((i, 2));
-                            }
-                        });
-                    }
-                    for (i, action) in actions {
-                        match action {
-                            0 => self.set_enabled(i, true),
-                            1 => self.set_enabled(i, false),
-                            2 => self.archive(i),
-                            _ => self.restore(i),
                         }
-                    }
-                });
-                cols[1].horizontal(|ui| {
-                    ui.heading("プレビュー");
-                    ui.separator();
-                    ui.selectable_value(&mut self.preview_side, PreviewSide::Front, "宛名面（表）");
-                    ui.selectable_value(&mut self.preview_side, PreviewSide::Back, "通信面（裏）");
-                });
-                match self.preview_side {
-                    PreviewSide::Back => {
-                        paint_back_preview(&mut cols[1], self.back_image.as_ref(), self.back_fit);
-                    }
-                    PreviewSide::Front => {
-                        cols[1].horizontal(|ui| {
-                            ui.label("差出人郵便番号");
-                            ui.text_edit_singleline(&mut self.settings.sender.postal_code);
-                        });
-                        cols[1].horizontal(|ui| {
-                            ui.label("差出人住所");
-                            ui.text_edit_singleline(&mut self.settings.sender.address);
-                        });
-                        cols[1].horizontal(|ui| {
-                            ui.label("差出人氏名");
-                            ui.text_edit_singleline(&mut self.settings.sender.name);
-                        });
-                        if let Some(i) = self.selected.filter(|i| {
-                            *i < self.records.len()
-                                && (self.records[*i].status == RecordStatus::Archived)
-                                    == self.archived
-                        }) {
-                            let r = &mut self.records[i];
-                            cols[1].heading("住所録の編集");
-                            paint_postcard(&mut cols[1], r, &self.settings.sender);
-                            cols[1].horizontal(|ui| {
-                                ui.label("郵便番号");
-                                ui.text_edit_singleline(&mut r.postal_code);
-                            });
-                            cols[1].horizontal(|ui| {
-                                ui.label("住所");
-                                ui.text_edit_singleline(&mut r.address);
-                            });
-                            cols[1].horizontal(|ui| {
-                                ui.label("名前");
-                                ui.text_edit_singleline(&mut r.name);
-                            });
-                            cols[1].horizontal(|ui| {
-                                ui.label("敬称");
-                                ui.text_edit_singleline(&mut r.honorific);
-                            });
-                        } else {
-                            cols[1].label("レコードを選択してください");
-                        }
-                    }
-                }
+                    });
             });
         });
     }
@@ -480,5 +541,16 @@ mod tests {
         app.restore(0);
         assert_eq!(app.records[0].status, RecordStatus::Disabled);
         assert_eq!(app.counts(), (0, 1));
+    }
+
+    #[test]
+    fn startup_csv_selects_first_joint_record_or_first_record() {
+        let path = std::env::temp_dir().join(format!("joint-startup-{}.csv", std::process::id()));
+        std::fs::write(&path, "postal_code,address,name,honorific,status,joint_name_1,joint_honorific_1\n111-1111,架空県,架空一郎,様,Enabled,,\n222-2222,架空府,架空二郎,様,Enabled,架空花子,殿\n").unwrap();
+        let mut app = PostcardApp::default();
+        app.load_startup_csv(path.to_str().unwrap());
+        assert_eq!(app.selected, Some(1));
+        assert_eq!(app.preview_side, PreviewSide::Front);
+        let _ = std::fs::remove_file(&path);
     }
 }
