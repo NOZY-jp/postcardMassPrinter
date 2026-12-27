@@ -4,6 +4,10 @@
 
 # 実住所録（架空サンプルは別途明示して管理）
 *.csv
+*.csv.bak
+*.csv.tmp
+*.FGA
+postcard_settings.toml
 !tests/fixtures/fake-*.csv
 !examples/fake-*.csv
 

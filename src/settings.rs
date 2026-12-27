@@ -7,7 +7,8 @@ use std::{
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppSettings {
-    pub selected_font: String,
+    pub ui_font: String,
+    pub print_font: String,
     pub sender: SenderInfo,
     pub duplex: DuplexSettings,
 }
@@ -25,7 +26,8 @@ const FONT_CANDIDATES: &[(&str, &str)] = &[
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
-            selected_font: "Yu Gothic".to_owned(),
+            ui_font: "Yu Gothic".to_owned(),
+            print_font: "Yu Mincho".to_owned(),
             sender: SenderInfo::default(),
             duplex: DuplexSettings::default(),
         }
@@ -147,8 +149,8 @@ impl AppSettings {
             PrintSide::Back => "Back",
         };
         format!(
-            "selected_font = \"{}\"\n\n[sender]\npostal_code = \"{}\"\naddress = \"{}\"\nname = \"{}\"\n\n[duplex]\nprinter_name = \"{}\"\nfirst_side = \"{}\"\nreverse_second_pass = {}\nrotate_second_pass_180 = {}\n",
-            escape_toml_string(&self.selected_font),
+            "ui_font = \"{}\"\nprint_font = \"{}\"\n\n[sender]\npostal_code = \"{}\"\naddress = \"{}\"\nname = \"{}\"\n\n[duplex]\nprinter_name = \"{}\"\nfirst_side = \"{}\"\nreverse_second_pass = {}\nrotate_second_pass_180 = {}\n",
+            escape_toml_string(&self.ui_font), escape_toml_string(&self.print_font),
             escape_toml_string(&self.sender.postal_code),
             escape_toml_string(&self.sender.address),
             escape_toml_string(&self.sender.name),
@@ -175,7 +177,8 @@ impl AppSettings {
                 let key = key.trim();
                 let val = unescape_toml_string(value);
                 match (section, key) {
-                    ("", "selected_font") => settings.selected_font = val,
+                    ("", "selected_font" | "print_font") => settings.print_font = val,
+                    ("", "ui_font") => settings.ui_font = val,
                     ("sender", "postal_code") => settings.sender.postal_code = val,
                     ("sender", "address") => settings.sender.address = val,
                     ("sender", "name") => settings.sender.name = val,
@@ -217,7 +220,8 @@ mod tests {
     #[test]
     fn toml_round_trip_preserves_font_sender_and_duplex() {
         let original = AppSettings {
-            selected_font: "BIZ UDMincho".to_owned(),
+            ui_font: "Yu Gothic".to_owned(),
+            print_font: "BIZ UDMincho".to_owned(),
             sender: SenderInfo {
                 postal_code: "001-0001".to_owned(),
                 address: "架空県架空市\nテストビル2F".to_owned(),
