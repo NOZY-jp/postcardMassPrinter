@@ -419,78 +419,88 @@ impl eframe::App for PostcardApp {
                         }
                     }
                 });
-                cols[1].horizontal(|ui| {
-                    ui.heading("プレビュー");
-                    ui.separator();
-                    ui.selectable_value(&mut self.preview_side, PreviewSide::Front, "宛名面（表）");
-                    ui.selectable_value(&mut self.preview_side, PreviewSide::Back, "通信面（裏）");
-                });
-                match self.preview_side {
-                    PreviewSide::Back => {
-                        paint_back_preview(&mut cols[1], self.back_image.as_ref(), self.back_fit);
-                    }
-                    PreviewSide::Front => {
-                        cols[1].horizontal(|ui| {
-                            ui.label("差出人郵便番号");
-                            ui.text_edit_singleline(&mut self.settings.sender.postal_code);
-                        });
-                        cols[1].horizontal(|ui| {
-                            ui.label("差出人住所");
-                            ui.text_edit_singleline(&mut self.settings.sender.address);
-                        });
-                        cols[1].horizontal(|ui| {
-                            ui.label("差出人氏名");
-                            ui.text_edit_singleline(&mut self.settings.sender.name);
-                        });
-                        if let Some(i) = self.selected.filter(|i| {
-                            *i < self.records.len()
-                                && (self.records[*i].status == RecordStatus::Archived)
-                                    == self.archived
-                        }) {
-                            let r = &mut self.records[i];
-                            cols[1].heading("住所録の編集");
-                            paint_postcard(&mut cols[1], r, &self.settings.sender);
-                            cols[1].horizontal(|ui| {
-                                ui.label("郵便番号");
-                                ui.text_edit_singleline(&mut r.postal_code);
+                egui::ScrollArea::vertical().show(&mut cols[1], |ui| {
+                    ui.horizontal(|ui| {
+                        ui.heading("プレビュー");
+                        ui.separator();
+                        ui.selectable_value(
+                            &mut self.preview_side,
+                            PreviewSide::Front,
+                            "宛名面（表）",
+                        );
+                        ui.selectable_value(
+                            &mut self.preview_side,
+                            PreviewSide::Back,
+                            "通信面（裏）",
+                        );
+                    });
+                    match self.preview_side {
+                        PreviewSide::Back => {
+                            paint_back_preview(ui, self.back_image.as_ref(), self.back_fit);
+                        }
+                        PreviewSide::Front => {
+                            ui.horizontal(|ui| {
+                                ui.label("差出人郵便番号");
+                                ui.text_edit_singleline(&mut self.settings.sender.postal_code);
                             });
-                            cols[1].horizontal(|ui| {
-                                ui.label("住所");
-                                ui.text_edit_singleline(&mut r.address);
+                            ui.horizontal(|ui| {
+                                ui.label("差出人住所");
+                                ui.text_edit_singleline(&mut self.settings.sender.address);
                             });
-                            cols[1].horizontal(|ui| {
-                                ui.label("名前");
-                                ui.text_edit_singleline(&mut r.name);
+                            ui.horizontal(|ui| {
+                                ui.label("差出人氏名");
+                                ui.text_edit_singleline(&mut self.settings.sender.name);
                             });
-                            cols[1].horizontal(|ui| {
-                                ui.label("敬称");
-                                ui.text_edit_singleline(&mut r.honorific);
-                            });
-                            for n in 1..=5 {
-                                cols[1].horizontal(|ui| {
-                                    ui.label(format!("連名{n}"));
-                                    ui.text_edit_singleline(match n {
-                                        1 => &mut r.joint_name_1,
-                                        2 => &mut r.joint_name_2,
-                                        3 => &mut r.joint_name_3,
-                                        4 => &mut r.joint_name_4,
-                                        _ => &mut r.joint_name_5,
-                                    });
-                                    ui.label("敬称");
-                                    ui.text_edit_singleline(match n {
-                                        1 => &mut r.joint_honorific_1,
-                                        2 => &mut r.joint_honorific_2,
-                                        3 => &mut r.joint_honorific_3,
-                                        4 => &mut r.joint_honorific_4,
-                                        _ => &mut r.joint_honorific_5,
-                                    });
+                            if let Some(i) = self.selected.filter(|i| {
+                                *i < self.records.len()
+                                    && (self.records[*i].status == RecordStatus::Archived)
+                                        == self.archived
+                            }) {
+                                let r = &mut self.records[i];
+                                ui.heading("住所録の編集");
+                                paint_postcard(ui, r, &self.settings.sender);
+                                ui.horizontal(|ui| {
+                                    ui.label("郵便番号");
+                                    ui.text_edit_singleline(&mut r.postal_code);
                                 });
+                                ui.horizontal(|ui| {
+                                    ui.label("住所");
+                                    ui.text_edit_singleline(&mut r.address);
+                                });
+                                ui.horizontal(|ui| {
+                                    ui.label("名前");
+                                    ui.text_edit_singleline(&mut r.name);
+                                });
+                                ui.horizontal(|ui| {
+                                    ui.label("敬称");
+                                    ui.text_edit_singleline(&mut r.honorific);
+                                });
+                                for n in 1..=5 {
+                                    ui.horizontal(|ui| {
+                                        ui.label(format!("連名{n}"));
+                                        ui.text_edit_singleline(match n {
+                                            1 => &mut r.joint_name_1,
+                                            2 => &mut r.joint_name_2,
+                                            3 => &mut r.joint_name_3,
+                                            4 => &mut r.joint_name_4,
+                                            _ => &mut r.joint_name_5,
+                                        });
+                                        ui.label("敬称");
+                                        ui.text_edit_singleline(match n {
+                                            1 => &mut r.joint_honorific_1,
+                                            2 => &mut r.joint_honorific_2,
+                                            3 => &mut r.joint_honorific_3,
+                                            4 => &mut r.joint_honorific_4,
+                                            _ => &mut r.joint_honorific_5,
+                                        });
+                                    });
+                                }
+                            } else {
+                                ui.label("レコードを選択してください");
                             }
-                        } else {
-                            cols[1].label("レコードを選択してください");
                         }
                     }
-                }
+                });
             });
         });
     }

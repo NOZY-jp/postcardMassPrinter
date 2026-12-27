@@ -196,16 +196,16 @@ pub fn calculate(record: &PostcardRecord, sender: &SenderInfo) -> Layout {
             &FitConfig {
                 start_x: 58.0,
                 y: 43.0,
-                base_step: 4.6,
-                min_step: 2.4,
-                base_font: 4.5,
-                min_font: 2.2,
+                base_step: 9.0,
+                min_step: 5.5,
+                base_font: 5.0,
+                min_font: 3.0,
                 max_height: 88.0,
-                max_width: 25.0,
+                max_width: 32.0,
             },
         );
         for col in &mut columns {
-            col.x -= idx as f32 * 4.6;
+            col.x -= idx as f32 * 9.0;
         }
         name_overflow |= overflow || text.chars().count() > 40;
         recipient.extend(columns);
@@ -215,12 +215,6 @@ pub fn calculate(record: &PostcardRecord, sender: &SenderInfo) -> Layout {
         .map(|c| c.x)
         .reduce(f32::min)
         .is_some_and(|x| x < 30.0);
-    if let (Some(left), Some(right)) = (
-        recipient.iter().map(|c| c.x).reduce(f32::min),
-        recipient.iter().map(|c| c.x).reduce(f32::max),
-    ) {
-        name_overflow |= right - left + 5.0 > 28.0;
-    }
 
     let mut from = Vec::new();
     let mut sender_overflow = false;
