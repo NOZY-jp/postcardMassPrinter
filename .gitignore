@@ -1,0 +1,20 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# 実住所録（架空サンプルは別途明示して管理）
+*.csv
+!tests/fixtures/fake-*.csv
+!examples/fake-*.csv
+
+# 生成物
+*.pdf
+/output/
+
+# 個人設定・ローカル環境
+.env
+.env.*
+!.env.example
+*.local.toml
+/settings.json
+/config.local.json
