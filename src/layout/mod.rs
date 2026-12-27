@@ -176,20 +176,51 @@ pub fn calculate(record: &PostcardRecord, sender: &SenderInfo) -> Layout {
         },
     );
 
-    let full_name = format!("{}{}", record.name, record.honorific);
-    let (recipient, name_overflow) = fit_vertical_block(
-        &full_name,
-        &FitConfig {
-            start_x: 58.0,
-            y: 43.0,
-            base_step: 7.0,
-            min_step: 3.8,
-            base_font: 5.0,
-            min_font: 3.0,
-            max_height: 88.0,
-            max_width: 28.0,
-        },
-    );
+    let mut recipient = Vec::new();
+    let mut name_overflow = false;
+    let names = [
+        (&record.name, &record.honorific),
+        (&record.joint_name_1, &record.joint_honorific_1),
+        (&record.joint_name_2, &record.joint_honorific_2),
+        (&record.joint_name_3, &record.joint_honorific_3),
+        (&record.joint_name_4, &record.joint_honorific_4),
+        (&record.joint_name_5, &record.joint_honorific_5),
+    ];
+    for (idx, (name, honorific)) in names.iter().enumerate() {
+        if name.trim().is_empty() {
+            continue;
+        }
+        let text = format!("{}{}", name, honorific);
+        let (mut columns, overflow) = fit_vertical_block(
+            &text,
+            &FitConfig {
+                start_x: 58.0,
+                y: 43.0,
+                base_step: 4.6,
+                min_step: 2.4,
+                base_font: 4.5,
+                min_font: 2.2,
+                max_height: 88.0,
+                max_width: 25.0,
+            },
+        );
+        for col in &mut columns {
+            col.x -= idx as f32 * 4.6;
+        }
+        name_overflow |= overflow || text.chars().count() > 40;
+        recipient.extend(columns);
+    }
+    name_overflow |= recipient
+        .iter()
+        .map(|c| c.x)
+        .reduce(f32::min)
+        .is_some_and(|x| x < 30.0);
+    if let (Some(left), Some(right)) = (
+        recipient.iter().map(|c| c.x).reduce(f32::min),
+        recipient.iter().map(|c| c.x).reduce(f32::max),
+    ) {
+        name_overflow |= right - left + 5.0 > 28.0;
+    }
 
     let mut from = Vec::new();
     let mut sender_overflow = false;
