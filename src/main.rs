@@ -3,6 +3,6 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "はがき印刷",
         options,
-        Box::new(|_cc| Ok(Box::new(postcard_mass_printer::app::PostcardApp::default()))),
+        Box::new(|cc| Ok(Box::new(postcard_mass_printer::app::PostcardApp::new(cc)))),
     )
 }

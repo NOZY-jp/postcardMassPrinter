@@ -12,10 +12,20 @@ pub struct AppSettings {
     pub duplex: DuplexSettings,
 }
 
+const FONT_CANDIDATES: &[(&str, &str)] = &[
+    ("Yu Gothic", "YuGothR.ttc"),
+    ("Yu Mincho", "yumin.ttf"),
+    ("Meiryo", "meiryo.ttc"),
+    ("MS Gothic", "msgothic.ttc"),
+    ("MS Mincho", "msmincho.ttc"),
+    ("BIZ UDGothic", "BIZ-UDGothicR.ttc"),
+    ("BIZ UDMincho", "BIZ-UDMinchoM.ttc"),
+];
+
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
-            selected_font: "Yu Mincho".to_owned(),
+            selected_font: "Yu Gothic".to_owned(),
             sender: SenderInfo::default(),
             duplex: DuplexSettings::default(),
         }
@@ -28,28 +38,64 @@ pub fn default_settings_path() -> PathBuf {
 
 /// Returns candidate Japanese font family names, prioritizing fonts present on Windows.
 pub fn available_japanese_fonts() -> Vec<String> {
-    let candidates = [
-        ("Yu Mincho", "yumin.ttf"),
-        ("Yu Gothic", "YuGothR.ttc"),
-        ("MS Mincho", "msmincho.ttc"),
-        ("MS Gothic", "msgothic.ttc"),
-        ("Meiryo", "meiryo.ttc"),
-        ("BIZ UDMincho", "BIZ-UDMinchoM.ttc"),
-        ("BIZ UDGothic", "BIZ-UDGothicR.ttc"),
-    ];
     let fonts_dir = Path::new(r"C:\Windows\Fonts");
-    let mut found: Vec<String> = candidates
+    let mut found: Vec<String> = FONT_CANDIDATES
         .iter()
         .filter(|(_, file)| fonts_dir.join(file).exists())
         .map(|(name, _)| (*name).to_owned())
         .collect();
     if found.is_empty() {
-        found = candidates
+        found = FONT_CANDIDATES
             .iter()
             .map(|(name, _)| (*name).to_owned())
             .collect();
     }
     found
+}
+
+pub fn font_path_for_name(name: &str) -> Option<PathBuf> {
+    let fonts_dir = Path::new(r"C:\Windows\Fonts");
+    FONT_CANDIDATES
+        .iter()
+        .find(|(candidate, _)| *candidate == name)
+        .map(|(_, file)| fonts_dir.join(file))
+        .filter(|p| p.exists())
+}
+
+/// Loads the requested Japanese font (falling back to any installed candidate)
+/// and installs it into the egui context so Japanese UI text never renders as tofu boxes.
+pub fn install_egui_japanese_font(
+    ctx: &egui::Context,
+    preferred_name: &str,
+) -> Result<String, String> {
+    let fonts_dir = Path::new(r"C:\Windows\Fonts");
+    let mut search_order: Vec<(String, PathBuf)> = Vec::new();
+    if let Some(preferred_path) = font_path_for_name(preferred_name) {
+        search_order.push((preferred_name.to_owned(), preferred_path));
+    }
+    for (name, file) in FONT_CANDIDATES {
+        let p = fonts_dir.join(file);
+        if p.exists() && *name != preferred_name {
+            search_order.push(((*name).to_owned(), p));
+        }
+    }
+    let Some((loaded_name, path)) = search_order.into_iter().next() else {
+        return Err("日本語フォントが C:\\Windows\\Fonts に見つかりませんでした".to_owned());
+    };
+    let bytes =
+        fs::read(&path).map_err(|e| format!("フォント読込失敗 ({}): {e}", path.display()))?;
+    let mut fonts = egui::FontDefinitions::default();
+    fonts
+        .font_data
+        .insert("japanese".to_owned(), egui::FontData::from_owned(bytes));
+    if let Some(list) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
+        list.insert(0, "japanese".to_owned());
+    }
+    if let Some(list) = fonts.families.get_mut(&egui::FontFamily::Monospace) {
+        list.insert(0, "japanese".to_owned());
+    }
+    ctx.set_fonts(fonts);
+    Ok(loaded_name)
 }
 
 fn escape_toml_string(s: &str) -> String {

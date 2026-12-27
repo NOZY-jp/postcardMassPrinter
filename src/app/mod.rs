@@ -6,7 +6,9 @@ use crate::printing::{
 use crate::rendering::{
     load_back_texture, paint_back_preview, paint_postcard, ImageFit, LoadedBackImage, PreviewSide,
 };
-use crate::settings::{available_japanese_fonts, default_settings_path, AppSettings};
+use crate::settings::{
+    available_japanese_fonts, default_settings_path, install_egui_japanese_font, AppSettings,
+};
 use crate::{
     address_book,
     model::{PostcardRecord, RecordStatus},
@@ -29,6 +31,7 @@ pub struct PostcardApp {
     error: String,
     settings: AppSettings,
     fonts: Vec<String>,
+    applied_font: String,
 }
 
 impl Default for PostcardApp {
@@ -52,11 +55,33 @@ impl Default for PostcardApp {
             error: String::new(),
             settings,
             fonts: available_japanese_fonts(),
+            applied_font: String::new(),
         }
     }
 }
 
 impl PostcardApp {
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        let mut app = Self::default();
+        app.apply_font(&cc.egui_ctx);
+        app
+    }
+
+    fn apply_font(&mut self, ctx: &egui::Context) {
+        if self.applied_font == self.settings.selected_font {
+            return;
+        }
+        match install_egui_japanese_font(ctx, &self.settings.selected_font) {
+            Ok(_) => {
+                self.applied_font = self.settings.selected_font.clone();
+            }
+            Err(e) => {
+                self.error = e;
+                self.applied_font = self.settings.selected_font.clone();
+            }
+        }
+    }
+
     fn set_enabled(&mut self, index: usize, enabled: bool) {
         if let Some(record) = self.records.get_mut(index) {
             if record.status != RecordStatus::Archived {
@@ -196,6 +221,7 @@ impl PostcardApp {
 
 impl eframe::App for PostcardApp {
     fn update(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
+        self.apply_font(context);
         let warnings = check_all_enabled(&self.records, &self.settings.sender);
 
         egui::TopBottomPanel::top("toolbar").show(context, |ui| {
