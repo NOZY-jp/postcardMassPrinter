@@ -1,3 +1,5 @@
+use crate::layout::SenderInfo;
+use crate::rendering::paint_postcard;
 use crate::{
     address_book,
     model::{PostcardRecord, RecordStatus},
@@ -10,6 +12,7 @@ pub struct PostcardApp {
     archived: bool,
     path: String,
     error: String,
+    sender: SenderInfo,
 }
 
 impl PostcardApp {
@@ -148,12 +151,26 @@ impl eframe::App for PostcardApp {
                         }
                     }
                 });
+                cols[1].heading("宛名プレビュー");
+                cols[1].horizontal(|ui| {
+                    ui.label("差出人郵便番号");
+                    ui.text_edit_singleline(&mut self.sender.postal_code);
+                });
+                cols[1].horizontal(|ui| {
+                    ui.label("差出人住所");
+                    ui.text_edit_singleline(&mut self.sender.address);
+                });
+                cols[1].horizontal(|ui| {
+                    ui.label("差出人氏名");
+                    ui.text_edit_singleline(&mut self.sender.name);
+                });
                 if let Some(i) = self.selected.filter(|i| {
                     *i < self.records.len()
                         && (self.records[*i].status == RecordStatus::Archived) == self.archived
                 }) {
                     let r = &mut self.records[i];
                     cols[1].heading("住所録の編集");
+                    paint_postcard(&mut cols[1], r, &self.sender);
                     cols[1].horizontal(|ui| {
                         ui.label("郵便番号");
                         ui.text_edit_singleline(&mut r.postal_code);
