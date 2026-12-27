@@ -259,7 +259,18 @@ impl eframe::App for PostcardApp {
                     let session =
                         start_duplex_session(&self.records, &self.settings.duplex, self.print_mode);
                     let out = std::path::Path::new(&self.pdf_output_dir).join("pass1.pdf");
-                    match export_sheets_pdf(out, &session.first_pass, &self.settings.sender) {
+                    match export_sheets_pdf(
+                        out,
+                        &session.first_pass,
+                        &self.settings.sender,
+                        if self.back_image_path.is_empty() {
+                            None
+                        } else {
+                            Some(std::path::Path::new(&self.back_image_path))
+                        },
+                        self.back_fit,
+                        crate::settings::font_path_for_name(&self.settings.print_font).as_deref(),
+                    ) {
                         Ok(()) => {
                             self.active_session = Some(session);
                             self.status_message = "第1面PDFを出力しました".into()
