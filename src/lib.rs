@@ -4,3 +4,4 @@ pub mod layout;
 pub mod model;
 pub mod printing;
 pub mod rendering;
+pub mod settings;

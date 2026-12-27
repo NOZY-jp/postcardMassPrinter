@@ -1,0 +1,165 @@
+use crate::layout::SenderInfo;
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppSettings {
+    pub selected_font: String,
+    pub sender: SenderInfo,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            selected_font: "Yu Mincho".to_owned(),
+            sender: SenderInfo::default(),
+        }
+    }
+}
+
+pub fn default_settings_path() -> PathBuf {
+    PathBuf::from("postcard_settings.toml")
+}
+
+/// Returns candidate Japanese font family names, prioritizing fonts present on Windows.
+pub fn available_japanese_fonts() -> Vec<String> {
+    let candidates = [
+        ("Yu Mincho", "yumin.ttf"),
+        ("Yu Gothic", "YuGothR.ttc"),
+        ("MS Mincho", "msmincho.ttc"),
+        ("MS Gothic", "msgothic.ttc"),
+        ("Meiryo", "meiryo.ttc"),
+        ("BIZ UDMincho", "BIZ-UDMinchoM.ttc"),
+        ("BIZ UDGothic", "BIZ-UDGothicR.ttc"),
+    ];
+    let fonts_dir = Path::new(r"C:\Windows\Fonts");
+    let mut found: Vec<String> = candidates
+        .iter()
+        .filter(|(_, file)| fonts_dir.join(file).exists())
+        .map(|(name, _)| (*name).to_owned())
+        .collect();
+    if found.is_empty() {
+        found = candidates
+            .iter()
+            .map(|(name, _)| (*name).to_owned())
+            .collect();
+    }
+    found
+}
+
+fn escape_toml_string(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+fn unescape_toml_string(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let inner = trimmed
+        .strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .unwrap_or(trimmed);
+    let mut out = String::with_capacity(inner.len());
+    let mut chars = inner.chars();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' {
+            match chars.next() {
+                Some('n') => out.push('\n'),
+                Some('r') => out.push('\r'),
+                Some('"') => out.push('"'),
+                Some('\\') => out.push('\\'),
+                Some(other) => {
+                    out.push('\\');
+                    out.push(other);
+                }
+                None => out.push('\\'),
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+impl AppSettings {
+    pub fn to_toml(&self) -> String {
+        format!(
+            "selected_font = \"{}\"\n\n[sender]\npostal_code = \"{}\"\naddress = \"{}\"\nname = \"{}\"\n",
+            escape_toml_string(&self.selected_font),
+            escape_toml_string(&self.sender.postal_code),
+            escape_toml_string(&self.sender.address),
+            escape_toml_string(&self.sender.name),
+        )
+    }
+
+    pub fn from_toml(input: &str) -> Self {
+        let mut settings = Self::default();
+        let mut section = "";
+        for line in input.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            if line.starts_with('[') && line.ends_with(']') {
+                section = &line[1..line.len() - 1];
+                continue;
+            }
+            if let Some((key, value)) = line.split_once('=') {
+                let key = key.trim();
+                let val = unescape_toml_string(value);
+                match (section, key) {
+                    ("", "selected_font") => settings.selected_font = val,
+                    ("sender", "postal_code") => settings.sender.postal_code = val,
+                    ("sender", "address") => settings.sender.address = val,
+                    ("sender", "name") => settings.sender.name = val,
+                    _ => {}
+                }
+            }
+        }
+        settings
+    }
+
+    pub fn save_toml(&self, path: impl AsRef<Path>) -> io::Result<()> {
+        fs::write(path, self.to_toml())
+    }
+
+    pub fn load_toml(path: impl AsRef<Path>) -> io::Result<Self> {
+        let content = fs::read_to_string(path)?;
+        Ok(Self::from_toml(&content))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn toml_round_trip_preserves_font_and_sender() {
+        let original = AppSettings {
+            selected_font: "BIZ UDMincho".to_owned(),
+            sender: SenderInfo {
+                postal_code: "001-0001".to_owned(),
+                address: "架空県架空市\nテストビル2F".to_owned(),
+                name: "架空 \"太郎\"".to_owned(),
+            },
+        };
+        let encoded = original.to_toml();
+        let decoded = AppSettings::from_toml(&encoded);
+        assert_eq!(decoded, original);
+    }
+
+    #[test]
+    fn font_list_is_non_empty() {
+        assert!(!available_japanese_fonts().is_empty());
+    }
+}
