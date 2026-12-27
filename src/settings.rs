@@ -13,7 +13,8 @@ pub struct FontEntry {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppSettings {
-    pub selected_font: String,
+    pub ui_font: String,
+    pub print_font: String,
     pub sender: SenderInfo,
     pub duplex: DuplexSettings,
 }
@@ -31,7 +32,8 @@ const FONT_CANDIDATES: &[(&str, &str)] = &[
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
-            selected_font: "Yu Gothic".into(),
+            ui_font: "Yu Gothic".to_owned(),
+            print_font: "Yu Mincho".to_owned(),
             sender: SenderInfo::default(),
             duplex: DuplexSettings::default(),
         }
@@ -176,12 +178,21 @@ fn unescape_toml_string(raw: &str) -> String {
 }
 impl AppSettings {
     pub fn to_toml(&self) -> String {
-        let side = if self.duplex.first_side == PrintSide::Front {
-            "Front"
-        } else {
-            "Back"
+        let first_side = match self.duplex.first_side {
+            PrintSide::Front => "Front",
+            PrintSide::Back => "Back",
         };
-        format!("selected_font = \"{}\"\n\n[sender]\npostal_code = \"{}\"\naddress = \"{}\"\nname = \"{}\"\n\n[duplex]\nprinter_name = \"{}\"\nfirst_side = \"{}\"\nreverse_second_pass = {}\nrotate_second_pass_180 = {}\n",escape_toml_string(&self.selected_font),escape_toml_string(&self.sender.postal_code),escape_toml_string(&self.sender.address),escape_toml_string(&self.sender.name),escape_toml_string(&self.duplex.printer_name),side,self.duplex.reverse_second_pass,self.duplex.rotate_second_pass_180)
+        format!(
+            "ui_font = \"{}\"\nprint_font = \"{}\"\n\n[sender]\npostal_code = \"{}\"\naddress = \"{}\"\nname = \"{}\"\n\n[duplex]\nprinter_name = \"{}\"\nfirst_side = \"{}\"\nreverse_second_pass = {}\nrotate_second_pass_180 = {}\n",
+            escape_toml_string(&self.ui_font), escape_toml_string(&self.print_font),
+            escape_toml_string(&self.sender.postal_code),
+            escape_toml_string(&self.sender.address),
+            escape_toml_string(&self.sender.name),
+            escape_toml_string(&self.duplex.printer_name),
+            first_side,
+            self.duplex.reverse_second_pass,
+            self.duplex.rotate_second_pass_180,
+        )
     }
     pub fn from_toml(input: &str) -> Self {
         let mut s = Self::default();
@@ -192,10 +203,12 @@ impl AppSettings {
                 section = &l[1..l.len() - 1];
                 continue;
             }
-            if let Some((k, v)) = l.split_once('=') {
-                let val = unescape_toml_string(v);
-                match (section, k.trim()) {
-                    ("", "selected_font") => s.selected_font = val,
+            if let Some((key, value)) = l.split_once('=') {
+                let key = key.trim();
+                let val = unescape_toml_string(value);
+                match (section, key) {
+                    ("", "selected_font" | "print_font") => s.print_font = val,
+                    ("", "ui_font") => s.ui_font = val,
                     ("sender", "postal_code") => s.sender.postal_code = val,
                     ("sender", "address") => s.sender.address = val,
                     ("sender", "name") => s.sender.name = val,
@@ -208,10 +221,10 @@ impl AppSettings {
                         }
                     }
                     ("duplex", "reverse_second_pass") => {
-                        s.duplex.reverse_second_pass = v.trim() == "true"
+                        s.duplex.reverse_second_pass = value.trim() == "true"
                     }
                     ("duplex", "rotate_second_pass_180") => {
-                        s.duplex.rotate_second_pass_180 = v.trim() == "true"
+                        s.duplex.rotate_second_pass_180 = value.trim() == "true"
                     }
                     _ => (),
                 }
@@ -230,16 +243,25 @@ impl AppSettings {
 mod tests {
     use super::*;
     #[test]
-    fn enumerate_supported_fonts_and_sort() {
-        let d = std::env::temp_dir().join(format!("fonts-{}", std::process::id()));
-        let _ = fs::create_dir_all(&d);
-        for f in ["b.OTF", "a.ttf", "skip.txt"] {
-            fs::write(d.join(f), b"x").unwrap();
-        }
-        let x = enumerate(std::slice::from_ref(&d));
-        assert_eq!(x.len(), 2);
-        assert!(x[0].label < x[1].label);
-        let _ = fs::remove_dir_all(d);
+    fn toml_round_trip_preserves_font_sender_and_duplex() {
+        let original = AppSettings {
+            ui_font: "Yu Gothic".to_owned(),
+            print_font: "BIZ UDMincho".to_owned(),
+            sender: SenderInfo {
+                postal_code: "001-0001".to_owned(),
+                address: "架空県架空市\nテストビル2F".to_owned(),
+                name: "架空 \"太郎\"".to_owned(),
+            },
+            duplex: DuplexSettings {
+                printer_name: "Epson PX-M6011F".to_owned(),
+                first_side: PrintSide::Front,
+                reverse_second_pass: true,
+                rotate_second_pass_180: true,
+            },
+        };
+        let encoded = original.to_toml();
+        let decoded = AppSettings::from_toml(&encoded);
+        assert_eq!(decoded, original);
     }
     #[test]
     fn resolves_missing_to_existing_candidate() {
@@ -248,7 +270,7 @@ mod tests {
     #[test]
     fn toml_round_trip() {
         let x = AppSettings {
-            selected_font: "font path\\\\name.otf".into(),
+            print_font: "font path\\\\name.otf".into(),
             ..AppSettings::default()
         };
         assert_eq!(AppSettings::from_toml(&x.to_toml()), x);

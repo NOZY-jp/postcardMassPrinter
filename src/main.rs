@@ -10,32 +10,28 @@ where
     }
     None
 }
-
 fn main() -> eframe::Result {
-    let csv_path = startup_csv_arg(std::env::args().skip(1));
-    let options = eframe::NativeOptions::default();
+    let csv = startup_csv_arg(std::env::args().skip(1));
+    let opts = eframe::NativeOptions::default();
     eframe::run_native(
         "はがき印刷",
-        options,
+        opts,
         Box::new(move |cc| {
-            let mut app = postcard_mass_printer::app::PostcardApp::new(cc);
-            if let Some(path) = &csv_path {
-                app.load_startup_csv(path);
-            }
-            Ok(Box::new(app))
+            Ok(Box::new(postcard_mass_printer::app::PostcardApp::new(
+                cc,
+                csv.clone(),
+            )))
         }),
     )
 }
-
 #[cfg(test)]
 mod tests {
-    use super::startup_csv_arg;
-
+    use super::*;
     #[test]
     fn parses_csv_argument() {
         assert_eq!(
-            startup_csv_arg(["--csv".into(), "sample.csv".into()]),
-            Some("sample.csv".into())
+            startup_csv_arg(["--csv".into(), "x.csv".into()]),
+            Some("x.csv".into())
         );
         assert_eq!(startup_csv_arg(["--other".into()]), None);
         assert_eq!(startup_csv_arg(["--csv".into()]), None);
