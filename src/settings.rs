@@ -1,4 +1,5 @@
 use crate::layout::SenderInfo;
+use crate::printing::{DuplexSettings, PrintSide};
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -8,6 +9,7 @@ use std::{
 pub struct AppSettings {
     pub selected_font: String,
     pub sender: SenderInfo,
+    pub duplex: DuplexSettings,
 }
 
 impl Default for AppSettings {
@@ -15,6 +17,7 @@ impl Default for AppSettings {
         Self {
             selected_font: "Yu Mincho".to_owned(),
             sender: SenderInfo::default(),
+            duplex: DuplexSettings::default(),
         }
     }
 }
@@ -93,12 +96,20 @@ fn unescape_toml_string(raw: &str) -> String {
 
 impl AppSettings {
     pub fn to_toml(&self) -> String {
+        let first_side = match self.duplex.first_side {
+            PrintSide::Front => "Front",
+            PrintSide::Back => "Back",
+        };
         format!(
-            "selected_font = \"{}\"\n\n[sender]\npostal_code = \"{}\"\naddress = \"{}\"\nname = \"{}\"\n",
+            "selected_font = \"{}\"\n\n[sender]\npostal_code = \"{}\"\naddress = \"{}\"\nname = \"{}\"\n\n[duplex]\nprinter_name = \"{}\"\nfirst_side = \"{}\"\nreverse_second_pass = {}\nrotate_second_pass_180 = {}\n",
             escape_toml_string(&self.selected_font),
             escape_toml_string(&self.sender.postal_code),
             escape_toml_string(&self.sender.address),
             escape_toml_string(&self.sender.name),
+            escape_toml_string(&self.duplex.printer_name),
+            first_side,
+            self.duplex.reverse_second_pass,
+            self.duplex.rotate_second_pass_180,
         )
     }
 
@@ -122,6 +133,20 @@ impl AppSettings {
                     ("sender", "postal_code") => settings.sender.postal_code = val,
                     ("sender", "address") => settings.sender.address = val,
                     ("sender", "name") => settings.sender.name = val,
+                    ("duplex", "printer_name") => settings.duplex.printer_name = val,
+                    ("duplex", "first_side") => {
+                        settings.duplex.first_side = if val == "Front" {
+                            PrintSide::Front
+                        } else {
+                            PrintSide::Back
+                        };
+                    }
+                    ("duplex", "reverse_second_pass") => {
+                        settings.duplex.reverse_second_pass = value.trim() == "true";
+                    }
+                    ("duplex", "rotate_second_pass_180") => {
+                        settings.duplex.rotate_second_pass_180 = value.trim() == "true";
+                    }
                     _ => {}
                 }
             }
@@ -144,13 +169,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn toml_round_trip_preserves_font_and_sender() {
+    fn toml_round_trip_preserves_font_sender_and_duplex() {
         let original = AppSettings {
             selected_font: "BIZ UDMincho".to_owned(),
             sender: SenderInfo {
                 postal_code: "001-0001".to_owned(),
                 address: "架空県架空市\nテストビル2F".to_owned(),
                 name: "架空 \"太郎\"".to_owned(),
+            },
+            duplex: DuplexSettings {
+                printer_name: "Epson PX-M6011F".to_owned(),
+                first_side: PrintSide::Front,
+                reverse_second_pass: true,
+                rotate_second_pass_180: true,
             },
         };
         let encoded = original.to_toml();

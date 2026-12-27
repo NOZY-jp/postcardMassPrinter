@@ -1,4 +1,8 @@
+use crate::export::{export_sheets_pdf, export_test_print_pdf};
 use crate::layout::check_all_enabled;
+use crate::printing::{
+    start_duplex_session, test_print_sheets, DuplexPhase, DuplexSession, PrintMode, PrintSide,
+};
 use crate::rendering::{
     load_back_texture, paint_back_preview, paint_postcard, ImageFit, LoadedBackImage, PreviewSide,
 };
@@ -17,6 +21,10 @@ pub struct PostcardApp {
     back_image: Option<LoadedBackImage>,
     back_fit: ImageFit,
     preview_side: PreviewSide,
+    print_mode: PrintMode,
+    pdf_output_dir: String,
+    active_session: Option<DuplexSession>,
+    status_message: String,
     settings_path: String,
     error: String,
     settings: AppSettings,
@@ -36,6 +44,10 @@ impl Default for PostcardApp {
             back_image: None,
             back_fit: ImageFit::Contain,
             preview_side: PreviewSide::Front,
+            print_mode: PrintMode::ManualDuplex,
+            pdf_output_dir: ".".to_owned(),
+            active_session: None,
+            status_message: String::new(),
             settings_path,
             error: String::new(),
             settings,
@@ -114,7 +126,10 @@ impl PostcardApp {
     }
     fn save_settings(&mut self) {
         match self.settings.save_toml(&self.settings_path) {
-            Ok(()) => self.error.clear(),
+            Ok(()) => {
+                self.error.clear();
+                self.status_message = "設定を保存しました".to_owned();
+            }
             Err(e) => self.error = e.to_string(),
         }
     }
@@ -123,8 +138,58 @@ impl PostcardApp {
             Ok(settings) => {
                 self.settings = settings;
                 self.error.clear();
+                self.status_message = "設定を読み込みました".to_owned();
             }
             Err(e) => self.error = e.to_string(),
+        }
+    }
+    fn start_first_pass_pdf(&mut self) {
+        let session = start_duplex_session(&self.records, &self.settings.duplex, self.print_mode);
+        let out_path = std::path::Path::new(&self.pdf_output_dir).join("pass1.pdf");
+        match export_sheets_pdf(&out_path, &session.first_pass, &self.settings.sender) {
+            Ok(()) => {
+                self.error.clear();
+                self.status_message = format!(
+                    "第1面 PDF ({}件) を出力しました: {}",
+                    session.first_pass.len(),
+                    out_path.display()
+                );
+                self.active_session = Some(session);
+            }
+            Err(e) => self.error = format!("第1面 PDF の出力に失敗しました: {e}"),
+        }
+    }
+    fn export_second_pass_pdf(&mut self) {
+        let out_path = std::path::Path::new(&self.pdf_output_dir).join("pass2.pdf");
+        let Some(session) = self.active_session.as_mut() else {
+            self.error = "先に第1面を実行してください".to_owned();
+            return;
+        };
+        match session.take_second_pass() {
+            Ok(sheets) => match export_sheets_pdf(&out_path, sheets, &self.settings.sender) {
+                Ok(()) => {
+                    self.error.clear();
+                    self.status_message = format!(
+                        "第2面 PDF ({}件) を出力しました: {}",
+                        sheets.len(),
+                        out_path.display()
+                    );
+                }
+                Err(e) => self.error = format!("第2面 PDF の出力に失敗しました: {e}"),
+            },
+            Err(msg) => self.error = msg.to_owned(),
+        }
+    }
+    fn export_test_pdf(&mut self) {
+        let out_path = std::path::Path::new(&self.pdf_output_dir).join("duplex_test.pdf");
+        let sheets = test_print_sheets(self.settings.duplex.first_side);
+        match export_test_print_pdf(&out_path, &sheets) {
+            Ok(()) => {
+                self.error.clear();
+                self.status_message =
+                    format!("テスト印刷 PDF を出力しました: {}", out_path.display());
+            }
+            Err(e) => self.error = format!("テスト印刷 PDF の出力に失敗しました: {e}"),
         }
     }
 }
@@ -196,10 +261,61 @@ impl eframe::App for PostcardApp {
                 ui.selectable_value(&mut self.back_fit, ImageFit::Contain, "全体を収める");
                 ui.selectable_value(&mut self.back_fit, ImageFit::Cover, "全面に切り抜き");
             });
+            ui.horizontal(|ui| {
+                ui.label("印刷/PDF");
+                ui.selectable_value(&mut self.print_mode, PrintMode::ManualDuplex, "手動両面");
+                ui.selectable_value(&mut self.print_mode, PrintMode::FrontOnly, "宛名面のみ");
+                ui.selectable_value(&mut self.print_mode, PrintMode::BackOnly, "通信面のみ");
+                ui.separator();
+                ui.selectable_value(
+                    &mut self.settings.duplex.first_side,
+                    PrintSide::Back,
+                    "通信面→宛名面",
+                );
+                ui.selectable_value(
+                    &mut self.settings.duplex.first_side,
+                    PrintSide::Front,
+                    "宛名面→通信面",
+                );
+                ui.checkbox(&mut self.settings.duplex.reverse_second_pass, "第2面逆順");
+                ui.checkbox(
+                    &mut self.settings.duplex.rotate_second_pass_180,
+                    "第2面180度回転",
+                );
+            });
+            ui.horizontal(|ui| {
+                ui.label("PDF出力先");
+                ui.text_edit_singleline(&mut self.pdf_output_dir);
+                if ui.button("テスト印刷PDF").clicked() {
+                    self.export_test_pdf();
+                }
+                if ui.button("第1面PDF出力").clicked() {
+                    self.start_first_pass_pdf();
+                }
+                if let Some(session) = self.active_session.as_mut() {
+                    if session.phase == DuplexPhase::WaitingReload {
+                        ui.checkbox(&mut session.reload_confirmed, "再セット完了を確認");
+                        if ui.button("第2面PDF出力").clicked() {
+                            self.export_second_pass_pdf();
+                        }
+                    }
+                }
+            });
         });
         egui::CentralPanel::default().show(context, |ui| {
             if !self.error.is_empty() {
                 ui.colored_label(egui::Color32::RED, &self.error);
+            }
+            if !self.status_message.is_empty() {
+                ui.colored_label(egui::Color32::from_rgb(20, 120, 60), &self.status_message);
+            }
+            if let Some(session) = &self.active_session {
+                if session.phase == DuplexPhase::WaitingReload {
+                    ui.colored_label(
+                        egui::Color32::from_rgb(30, 90, 170),
+                        session.reload_instruction(),
+                    );
+                }
             }
             if !warnings.is_empty() {
                 ui.collapsing(
