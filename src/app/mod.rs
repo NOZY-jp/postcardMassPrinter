@@ -1,11 +1,196 @@
+use crate::{
+    address_book,
+    model::{PostcardRecord, RecordStatus},
+};
+
 #[derive(Default)]
-pub struct PostcardApp;
+pub struct PostcardApp {
+    records: Vec<PostcardRecord>,
+    selected: Option<usize>,
+    archived: bool,
+    path: String,
+    error: String,
+}
+
+impl PostcardApp {
+    fn set_enabled(&mut self, index: usize, enabled: bool) {
+        if let Some(record) = self.records.get_mut(index) {
+            if record.status != RecordStatus::Archived {
+                record.status = if enabled {
+                    RecordStatus::Enabled
+                } else {
+                    RecordStatus::Disabled
+                };
+            }
+        }
+    }
+    fn archive(&mut self, index: usize) {
+        if let Some(r) = self.records.get_mut(index) {
+            r.status = RecordStatus::Archived;
+        }
+    }
+    fn restore(&mut self, index: usize) {
+        if let Some(r) = self.records.get_mut(index) {
+            r.status = RecordStatus::Disabled;
+        }
+    }
+    fn add(&mut self) {
+        self.records.push(PostcardRecord::new("", "", ""));
+        self.selected = Some(self.records.len() - 1);
+        self.archived = false;
+    }
+    fn counts(&self) -> (usize, usize) {
+        (
+            self.records
+                .iter()
+                .filter(|r| r.status == RecordStatus::Enabled)
+                .count(),
+            self.records.len(),
+        )
+    }
+    fn load(&mut self) {
+        match address_book::read_csv(&self.path) {
+            Ok(records) => {
+                self.records = records;
+                self.selected = None;
+                self.error.clear();
+            }
+            Err(errors) => {
+                self.error = errors
+                    .iter()
+                    .map(|e| format!("行 {}: {}", e.row, e.message))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            }
+        }
+    }
+    fn save(&mut self) {
+        match address_book::write_csv_safe(&self.path, &self.records) {
+            Ok(()) => self.error.clear(),
+            Err(e) => self.error = e.to_string(),
+        }
+    }
+}
 
 impl eframe::App for PostcardApp {
     fn update(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
-        egui::CentralPanel::default().show(context, |ui| {
-            ui.heading("はがき印刷");
-            ui.label("住所録と印刷プレビューの準備を進めています。");
+        egui::TopBottomPanel::top("toolbar").show(context, |ui| {
+            ui.horizontal(|ui| {
+                ui.heading("はがき印刷");
+                ui.separator();
+                ui.selectable_value(&mut self.archived, false, "通常");
+                ui.selectable_value(&mut self.archived, true, "アーカイブ");
+                ui.separator();
+                ui.label(format!(
+                    "印刷対象: {} / {} 件",
+                    self.counts().0,
+                    self.counts().1
+                ));
+            });
+            ui.horizontal(|ui| {
+                ui.label("CSV");
+                ui.text_edit_singleline(&mut self.path);
+                if ui.button("読込").clicked() {
+                    self.load();
+                }
+                if ui.button("保存").clicked() {
+                    self.save();
+                }
+                if ui.button("新規追加").clicked() {
+                    self.add();
+                }
+            });
         });
+        egui::CentralPanel::default().show(context, |ui| {
+            if !self.error.is_empty() {
+                ui.colored_label(egui::Color32::RED, &self.error);
+            }
+            ui.columns(2, |cols| {
+                egui::ScrollArea::vertical().show(&mut cols[0], |ui| {
+                    let mut actions = Vec::new();
+                    for (i, r) in self
+                        .records
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, r)| (r.status == RecordStatus::Archived) == self.archived)
+                    {
+                        ui.horizontal(|ui| {
+                            if !self.archived {
+                                let mut enabled = r.status == RecordStatus::Enabled;
+                                if ui.checkbox(&mut enabled, "").changed() {
+                                    actions.push((i, if enabled { 0 } else { 1 }));
+                                }
+                            }
+                            if ui
+                                .selectable_label(
+                                    self.selected == Some(i),
+                                    format!("{}　{}", r.name, r.address),
+                                )
+                                .clicked()
+                            {
+                                self.selected = Some(i);
+                            }
+                            if self.archived {
+                                if ui.button("復元").clicked() {
+                                    actions.push((i, 3));
+                                }
+                            } else if ui.button("Archive").clicked() {
+                                actions.push((i, 2));
+                            }
+                        });
+                    }
+                    for (i, action) in actions {
+                        match action {
+                            0 => self.set_enabled(i, true),
+                            1 => self.set_enabled(i, false),
+                            2 => self.archive(i),
+                            _ => self.restore(i),
+                        }
+                    }
+                });
+                if let Some(i) = self.selected.filter(|i| {
+                    *i < self.records.len()
+                        && (self.records[*i].status == RecordStatus::Archived) == self.archived
+                }) {
+                    let r = &mut self.records[i];
+                    cols[1].heading("住所録の編集");
+                    cols[1].horizontal(|ui| {
+                        ui.label("郵便番号");
+                        ui.text_edit_singleline(&mut r.postal_code);
+                    });
+                    cols[1].horizontal(|ui| {
+                        ui.label("住所");
+                        ui.text_edit_singleline(&mut r.address);
+                    });
+                    cols[1].horizontal(|ui| {
+                        ui.label("名前");
+                        ui.text_edit_singleline(&mut r.name);
+                    });
+                    cols[1].horizontal(|ui| {
+                        ui.label("敬称");
+                        ui.text_edit_singleline(&mut r.honorific);
+                    });
+                } else {
+                    cols[1].label("レコードを選択してください");
+                }
+            });
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn actions_update_status_and_counts() {
+        let mut app = PostcardApp::default();
+        app.add();
+        assert_eq!(app.counts(), (1, 1));
+        app.set_enabled(0, false);
+        assert_eq!(app.counts(), (0, 1));
+        app.archive(0);
+        app.restore(0);
+        assert_eq!(app.records[0].status, RecordStatus::Disabled);
+        assert_eq!(app.counts(), (0, 1));
     }
 }
