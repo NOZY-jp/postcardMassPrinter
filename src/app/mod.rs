@@ -1,18 +1,37 @@
-use crate::layout::SenderInfo;
+use crate::layout::check_all_enabled;
 use crate::rendering::paint_postcard;
+use crate::settings::{available_japanese_fonts, default_settings_path, AppSettings};
 use crate::{
     address_book,
     model::{PostcardRecord, RecordStatus},
 };
 
-#[derive(Default)]
 pub struct PostcardApp {
     records: Vec<PostcardRecord>,
     selected: Option<usize>,
     archived: bool,
     path: String,
+    settings_path: String,
     error: String,
-    sender: SenderInfo,
+    settings: AppSettings,
+    fonts: Vec<String>,
+}
+
+impl Default for PostcardApp {
+    fn default() -> Self {
+        let settings_path = default_settings_path().to_string_lossy().into_owned();
+        let settings = AppSettings::load_toml(&settings_path).unwrap_or_default();
+        Self {
+            records: Vec::new(),
+            selected: None,
+            archived: false,
+            path: String::new(),
+            settings_path,
+            error: String::new(),
+            settings,
+            fonts: available_japanese_fonts(),
+        }
+    }
 }
 
 impl PostcardApp {
@@ -73,10 +92,27 @@ impl PostcardApp {
             Err(e) => self.error = e.to_string(),
         }
     }
+    fn save_settings(&mut self) {
+        match self.settings.save_toml(&self.settings_path) {
+            Ok(()) => self.error.clear(),
+            Err(e) => self.error = e.to_string(),
+        }
+    }
+    fn load_settings(&mut self) {
+        match AppSettings::load_toml(&self.settings_path) {
+            Ok(settings) => {
+                self.settings = settings;
+                self.error.clear();
+            }
+            Err(e) => self.error = e.to_string(),
+        }
+    }
 }
 
 impl eframe::App for PostcardApp {
     fn update(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
+        let warnings = check_all_enabled(&self.records, &self.settings.sender);
+
         egui::TopBottomPanel::top("toolbar").show(context, |ui| {
             ui.horizontal(|ui| {
                 ui.heading("はがき印刷");
@@ -89,6 +125,15 @@ impl eframe::App for PostcardApp {
                     self.counts().0,
                     self.counts().1
                 ));
+                ui.separator();
+                if warnings.is_empty() {
+                    ui.label("レイアウト警告: 0件");
+                } else {
+                    ui.colored_label(
+                        egui::Color32::from_rgb(200, 90, 0),
+                        format!("レイアウト警告: {}件", warnings.len()),
+                    );
+                }
             });
             ui.horizontal(|ui| {
                 ui.label("CSV");
@@ -102,11 +147,40 @@ impl eframe::App for PostcardApp {
                 if ui.button("新規追加").clicked() {
                     self.add();
                 }
+                ui.separator();
+                ui.label("フォント");
+                egui::ComboBox::from_id_salt("font_select")
+                    .selected_text(&self.settings.selected_font)
+                    .show_ui(ui, |ui| {
+                        for font in &self.fonts {
+                            ui.selectable_value(
+                                &mut self.settings.selected_font,
+                                font.clone(),
+                                font,
+                            );
+                        }
+                    });
+                if ui.button("設定保存").clicked() {
+                    self.save_settings();
+                }
+                if ui.button("設定読込").clicked() {
+                    self.load_settings();
+                }
             });
         });
         egui::CentralPanel::default().show(context, |ui| {
             if !self.error.is_empty() {
                 ui.colored_label(egui::Color32::RED, &self.error);
+            }
+            if !warnings.is_empty() {
+                ui.collapsing(
+                    format!("レイアウト警告一覧 ({}件)", warnings.len()),
+                    |ui| {
+                        for w in &warnings {
+                            ui.label(format!("{} (行 {}): {}", w.name, w.index + 1, w.message));
+                        }
+                    },
+                );
             }
             ui.columns(2, |cols| {
                 egui::ScrollArea::vertical().show(&mut cols[0], |ui| {
@@ -154,15 +228,15 @@ impl eframe::App for PostcardApp {
                 cols[1].heading("宛名プレビュー");
                 cols[1].horizontal(|ui| {
                     ui.label("差出人郵便番号");
-                    ui.text_edit_singleline(&mut self.sender.postal_code);
+                    ui.text_edit_singleline(&mut self.settings.sender.postal_code);
                 });
                 cols[1].horizontal(|ui| {
                     ui.label("差出人住所");
-                    ui.text_edit_singleline(&mut self.sender.address);
+                    ui.text_edit_singleline(&mut self.settings.sender.address);
                 });
                 cols[1].horizontal(|ui| {
                     ui.label("差出人氏名");
-                    ui.text_edit_singleline(&mut self.sender.name);
+                    ui.text_edit_singleline(&mut self.settings.sender.name);
                 });
                 if let Some(i) = self.selected.filter(|i| {
                     *i < self.records.len()
@@ -170,7 +244,7 @@ impl eframe::App for PostcardApp {
                 }) {
                     let r = &mut self.records[i];
                     cols[1].heading("住所録の編集");
-                    paint_postcard(&mut cols[1], r, &self.sender);
+                    paint_postcard(&mut cols[1], r, &self.settings.sender);
                     cols[1].horizontal(|ui| {
                         ui.label("郵便番号");
                         ui.text_edit_singleline(&mut r.postal_code);
